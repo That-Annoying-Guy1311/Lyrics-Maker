@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lyric video maker</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://accounts.google.com/gsi/client" async></script>
+<style>
+:root{color-scheme:dark;--bg:#000;--card:#0a140d;--ink:#eafff0;--mute:#8fbf9c;--line:#1d4a2a;--hot:#22e56b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:24px 16px 60px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px 28px;align-items:start}
+h1{grid-column:1/-1;font-size:2.2rem;font-weight:800;margin:0}
+.stage{position:sticky;top:16px}
+canvas{width:100%;border-radius:14px;background:#000;display:block}
+audio{width:100%;margin-top:10px}
+section{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px}
+h2{font-size:1.1rem;margin:0 0 8px}
+p{color:var(--mute);margin:8px 0}
+input,textarea,select,button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;max-width:100%}
+textarea,.wide{width:100%}
+button{cursor:pointer;font-weight:600}
+button.main{background:var(--hot);color:#000;border-color:var(--hot)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--hot)}
+a{color:var(--hot)}
+label{display:block;margin:10px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}.stage{position:static}}
+button,input::file-selector-button{font:600 14px 'Bricolage Grotesque',sans-serif;border-radius:999px;border:1px solid var(--hot);background:transparent;color:var(--hot);padding:10px 20px;cursor:pointer;transition:background .15s,transform .1s}
+button:hover:enabled,input::file-selector-button:hover{background:color-mix(in srgb,var(--hot) 18%,transparent)}
+button:active:enabled{transform:scale(.96)}
+button.main,button.main:hover:enabled{background:var(--hot);color:#000;box-shadow:0 0 18px color-mix(in srgb,var(--hot) 45%,transparent)}
+section,.stage{background-color:var(--card)}
+.stage{padding:10px;border-radius:16px}
+body{min-height:100vh;background-size:cover;background-attachment:fixed}
+nav{max-width:1180px;margin:auto;padding:16px 16px 0}#maker{max-width:760px;margin:auto;padding:16px}[hidden]{display:none!important}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.1/build/mp4-muxer.js"></script>
+</head>
+<body>
+<nav class="row"><button id="tabV" class="main">Video maker</button><button id="tabL">LRC maker</button><span id="saved" role="status"></span><button id="clear">Clear saved project</button></nav>
+<main>
+<h1>Lyric video maker</h1>
+<div class="stage">
+<canvas id="cv" width="1280" height="720"></canvas>
+
+<audio id="audio" controls></audio>
+</div>
+<div>
+<section>
+<h2>Website look</h2>
+<div class="row"><label>Background colour <input type="color" id="siteBg" value="#000000"></label>
+<label>Background picture <input type="file" id="siteImg" accept="image/*"></label>
+<button id="siteReset">Reset</button></div>
+</section>
+<section>
+<h2>1. Add your song</h2>
+<label>Audio file <input type="file" id="audioFile" accept="audio/*"></label>
+<label>Background picture or video (optional) <input type="file" id="bgFile" accept="image/*,video/*"></label>
+<label>Song title <input id="title" class="wide"></label>
+<label>Lyrics, one line per row <textarea id="lyrics" rows="8"></textarea></label>
+<label>Font <select id="font" class="wide"></select></label>
+<label>Lines on screen <select id="per"><option value="2">2 (like your video)</option><option value="1">1</option></select></label>
+<p>Put a single - on its own row where the screen should be empty, such as an instrumental.</p>
+<label>Text colour <input type="color" id="color" value="#ffffff"></label>
+</section>
+<section>
+<h2>2. Time the lyrics</h2>
+<p>Auto-time listens to the song and places your lines. Leave the lyrics box empty to have it write them too.</p>
+<div class="row"><button id="auto" class="main">Auto-time lyrics</button></div>
+<p id="autoMsg" role="status"></p>
+<label>Or load a timed lyrics file (.lrc) <input type="file" id="lrc" accept=".lrc,.txt"></label>
+<details><summary>Check and fix each line’s time</summary><div id="editor"></div></details>
+<label>Shift all lines (seconds) <input type="number" id="shift" value="0" step="0.1"></label>
+<p>To time by hand, press Start, then tap “Next line” or the space bar as each line begins.</p>
+<div class="row">
+<button id="start">Start timing</button>
+<button id="tap" disabled>Next line</button>
+</div>
+<p id="next" aria-live="polite"></p>
+
+</section>
+<section>
+<h2>3. Make the video</h2>
+<p>Download your video, or publish it in the next step. It’s built for you first, with no playback needed.</p>
+<div class="row"><button id="rec" class="main">Download video</button><a id="dl" hidden>Download last video</a></div>
+<p id="renderMsg" role="status"></p>
+</section>
+<section>
+<h2>4. Upload to YouTube</h2>
+<label>Google OAuth client ID <input id="cid" class="wide" placeholder="xxxx.apps.googleusercontent.com"></label>
+<div class="row">
+<select id="privacy" aria-label="Visibility"><option>private</option><option>unlisted</option><option>public</option></select>
+<button id="up" class="main">Publish to YouTube</button>
+</div>
+<p id="status" role="status"></p>
+</section>
+</div>
+</main>
+<div id="maker" hidden>
+<h1>LRC maker</h1>
+<section>
+<label>Song <input type="file" id="mAudio" accept="audio/*"></label>
+<audio id="mPlay" controls></audio>
+<label>Lyrics, one line per row <textarea id="mLyrics" rows="10"></textarea></label>
+<div class="row"><button id="mAuto" class="main">Make draft automatically</button><button id="mStart">Time by tapping</button><button id="mTap" disabled>Next line</button></div>
+<p id="mMsg" role="status"></p>
+</section>
+<section><h2>Check every line</h2><p>Press Play on each line. If it starts early or late, pause at the right moment and press “Set here”.</p><div id="mList"></div>
+<div class="row"><button id="mSave" class="main">Download .lrc</button><button id="mUse">Use in video maker</button></div></section>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('cv'),g=cv.getContext('2d'),audio=$('audio');
+let font='Patrick Hand SC',lines=[],times=[],bg=null,blob=null,actx,dest,recorder,timing=false;
+const say=t=>$('status').textContent=t;
+try{$('cid').value=localStorage.getItem('cid')||''}catch(e){}
+
+$('audioFile').onchange=e=>{const f=e.target.files[0];if(!f)return;
+  audio.src=URL.createObjectURL(f);times=[];
+  if(!$('title').value)$('title').value=f.name.replace(/\.[^.]+$/,'')};
+$('bgFile').onchange=e=>{const f=e.target.files[0];if(!f)return;
+  if(bg&&bg.pause)bg.pause();
+  const url=URL.createObjectURL(f);
+  if(f.type.startsWith('video')){const v=document.createElement('video');v.muted=v.loop=v.playsInline=true;
+    v.onloadeddata=()=>{bg=v;v.play()};v.src=url}
+  else{const i=new Image();i.onload=()=>bg=i;i.src=url}};
+let firsts=[];
+function readLines(){const rows=$('lyrics').value.split('\n').map(s=>s.trim()).filter(Boolean),per=+$('per').value;
+  lines=[];firsts=[];
+  for(let i=0;i<rows.length;){let j=i+1;
+    while(rows[i]!=='-'&&j<rows.length&&j<i+per&&rows[j]!=='-')j++;
+    firsts.push(i);lines.push(rows.slice(i,j).join('\n'));i=j}
+  return lines}
+$('per').onchange=()=>{times=[];readLines()};
+$('lyrics').oninput=()=>{const n=lines.length;readLines();if(lines.length!==n)times=[]};
+
+function showNext(){$('next').textContent=times.length<lines.length?'Up next: '+lines[times.length]:'All lines timed. You can record now.'}
+$('start').onclick=()=>{readLines();
+  if(!audio.src||!lines.length){$('next').textContent='Add an audio file and lyrics first.';return}
+  times=[];timing=true;audio.currentTime=0;audio.play();$('tap').disabled=false;$('start').blur();showNext()};
+function tap(){if(!timing)return;times.push(audio.currentTime);showNext();
+  if(times.length===lines.length){timing=false;$('tap').disabled=true}}
+$('tap').onclick=tap;
+document.addEventListener('keydown',e=>{if(timing&&!document.querySelector('main').hidden&&e.target.tagName!=='TEXTAREA'&&e.code==='Space'){e.preventDefault();if(!e.repeat)tap()}});
+
+function words(text,alpha){
+  if(text==='-')return;
+  g.font=`38px '${font}',sans-serif`;g.globalAlpha=alpha;g.fillStyle=$('color').value;
+  const rows=text.toUpperCase().split('\n');
+  rows.forEach((r,i)=>g.fillText(r,640,360+(i-(rows.length-1)/2)*44,1100));
+  g.globalAlpha=1}
+
+function paint(t){
+  g.textAlign='center';g.textBaseline='middle';
+  if(bg){const w=bg.videoWidth||bg.width,h=bg.videoHeight||bg.height,s=Math.max(1280/w,720/h);
+    g.drawImage(bg,640-w*s/2,360-h*s/2,w*s,h*s);
+    g.fillStyle='rgba(0,0,0,.35)';g.fillRect(0,0,1280,720)}
+  else{const gr=g.createLinearGradient(0,0,0,720);
+    [[0,'#02040f'],[.55,'#101a3d'],[.74,'#3a3a5e'],[.8,'#d9714a'],[.85,'#1a1020'],[1,'#02030a']].forEach(x=>gr.addColorStop(...x));
+    g.fillStyle=gr;g.fillRect(0,0,1280,720)}
+  const off=+$('shift').value||0;let i=-1;while(i+1<times.length&&times[i+1]+off<=t)i++;
+  const next=i+1<times.length?times[i+1]+off:Infinity;
+  const fade=Math.max(0,Math.min(1,(next-t)/.25));
+  if(i<0)words($('title').value,fade);
+  else words(lines[i]||'-',Math.min(fade,Math.max(0,(t-times[i]-off)/.2)));
+}
+let busy=false;
+function draw(){if(!busy)paint(audio.currentTime);requestAnimationFrame(draw)}
+draw();
+
+const norm=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+let asr,song;
+$('audioFile').addEventListener('change',e=>song=e.target.files[0]);
+function align(heard,lines,dur){
+  const want=lines.flatMap((l,i)=>l.split(/\s+/).map((w,k)=>({w:norm(w),i,k})));
+  const n=want.length,m=heard.length,d=Array.from({length:n+1},()=>new Uint16Array(m+1));
+  for(let a=n-1;a>=0;a--)for(let b=m-1;b>=0;b--)
+    d[a][b]=want[a].w===norm(heard[b].text)?d[a+1][b+1]+1:Math.max(d[a+1][b],d[a][b+1]);
+  const found=[];let a=0,b=0;
+  while(a<n&&b<m){
+    if(want[a].w===norm(heard[b].text)){const x=want[a];found[x.i]??=Math.max(0,heard[b].timestamp[0]-x.k*.3);a++;b++}
+    else if(d[a+1][b]>=d[a][b+1])a++;else b++}
+  const guess=lines.map((_,i)=>found[i]==null);
+  let prev=-1,pt=0;
+  for(let i=0;i<lines.length;i++){if(found[i]!=null){prev=i;pt=found[i];continue}
+    let j=i+1;while(j<lines.length&&found[j]==null)j++;
+    const end=j<lines.length?found[j]:dur;
+    found[i]=pt+(end-pt)*(i-prev)/(j-prev)}
+  return {times:found,guess,hit:d[0][0]/n}}
+async function listen(file,msg){
+  msg('Loading the speech model. The first time takes a while.');
+  if(!asr){const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5');
+    asr=await pipeline('automatic-speech-recognition','onnx-community/whisper-base_timestamped',{dtype:'q8'})}
+  const ctx=new OfflineAudioContext(1,1,16000),buf=await ctx.decodeAudioData(await file.arrayBuffer());
+  const mono=buf.getChannelData(0).slice();
+  if(buf.numberOfChannels>1){const r=buf.getChannelData(1);for(let i=0;i<mono.length;i++)mono[i]=(mono[i]+r[i])/2}
+  msg('Listening to the song. This can take a few minutes.');
+  const out=await asr(mono,{return_timestamps:'word',chunk_length_s:30,stride_length_s:5});
+  const heard=out.chunks.filter(c=>norm(c.text));
+  if(!heard.length)throw Error('no words were heard');
+  return heard}
+$('auto').onclick=async()=>{
+  const msg=t=>$('autoMsg').textContent=t;
+  if(!song){msg('Add an audio file first.');return}
+  $('auto').disabled=true;
+  try{const heard=await listen(song,msg);readLines();
+    if(lines.length){const r=align(heard,lines,audio.duration);times=r.times;msg(`Done. ${Math.round(r.hit*100)}% of your words were matched. Play the song to check.`)}
+    else{const rows=[];let row,last=0;
+      for(const c of heard){const [a,z]=c.timestamp;
+        if(!row||row.w.length>6||a-last>.6)rows.push(row={t:a,w:[]});
+        row.w.push(c.text.trim());last=z??a}
+      $('lyrics').value=rows.map(r=>r.w.join(' ')).join('\n');readLines();times=firsts.map(i=>rows[i].t);
+      msg('Done. Check the words and correct any mistakes.')}
+    timing=false;$('tap').disabled=true;save();
+  }catch(e){msg('Auto-time failed: '+e.message+'. You can still time by hand.')}
+  $('auto').disabled=false};
+
+const FONTS='Patrick Hand SC,Abel,Abril Fatface,Acme,Alegreya,Alex Brush,Alfa Slab One,Allura,Amatic SC,Amiri,Anton,Architects Daughter,Archivo,Archivo Black,Arimo,Arvo,Asap,Assistant,Audiowide,Bad Script,Bangers,Barlow,Barlow Condensed,Bebas Neue,Bitter,Black Ops One,Bodoni Moda,Bree Serif,Bricolage Grotesque,Bubblegum Sans,Bungee,Cabin,Cairo,Cardo,Carter One,Catamaran,Caveat,Chakra Petch,Changa,Chewy,Cinzel,Comfortaa,Comic Neue,Concert One,Cookie,Cormorant Garamond,Courgette,Courier Prime,Creepster,Crimson Text,Damion,Dancing Script,DM Sans,DM Serif Display,Domine,Dosis,EB Garamond,Exo 2,Figtree,Fira Sans,Fjalla One,Fredoka,Fugaz One,Gloria Hallelujah,Gochi Hand,Great Vibes,Gruppo,Heebo,Hind,IBM Plex Sans,Inconsolata,Indie Flower,Inter,Josefin Sans,Jost,Kalam,Kanit,Karla,Kaushan Script,Lato,Lexend,Libre Baskerville,Libre Franklin,Lilita One,Lobster,Lobster Two,Lora,Luckiest Guy,Manrope,Marck Script,Merriweather,Monoton,Montserrat,Mulish,Noto Sans,Noto Serif,Nunito,Old Standard TT,Open Sans,Orbitron,Oswald,Outfit,Overpass,Oxygen,Pacifico,Passion One,Pathway Gothic One,Patrick Hand,Patua One,Permanent Marker,Philosopher,Play,Playfair Display,Plus Jakarta Sans,Poiret One,Poppins,Press Start 2P,Prompt,PT Sans,PT Serif,Quicksand,Rajdhani,Raleway,Righteous,Roboto,Roboto Condensed,Roboto Mono,Roboto Slab,Rock Salt,Rokkitt,Rubik,Russo One,Sacramento,Satisfy,Shadows Into Light,Signika,Sora,Source Sans 3,Space Grotesk,Special Elite,Staatliches,Tangerine,Teko,Titan One,Titillium Web,Ubuntu,Urbanist,Varela Round,Vollkorn,Work Sans,Yanone Kaffeesatz,Yellowtail,Zilla Slab'.split(',');
+for(const f of FONTS)$('font').add(new Option(f,f,false,f===font));
+$('font').onchange=loadFont;
+function loadFont(){font=$('font').value;
+  const l=document.createElement('link');l.rel='stylesheet';
+  l.href='https://fonts.googleapis.com/css2?family='+font.replace(/ /g,'+')+'&display=swap';
+  l.onload=()=>document.fonts.load(`72px '${font}'`);document.head.append(l)}
+loadFont();
+
+function look(c){document.body.style.backgroundColor=c;$('siteBg').value=c;try{localStorage.setItem('siteBg',c)}catch(e){}}
+try{const c=localStorage.getItem('siteBg');if(c)look(c)}catch(e){}
+$('siteBg').oninput=e=>look(e.target.value);
+$('siteImg').onchange=e=>{const f=e.target.files[0];if(f)document.body.style.backgroundImage=`url(${URL.createObjectURL(f)})`};
+$('siteReset').onclick=()=>{document.body.style.backgroundImage='';look('#000000')};
+
+function editor(){readLines();$('editor').replaceChildren(...lines.map((text,i)=>{
+  const row=document.createElement('div'),n=document.createElement('input'),b=document.createElement('button');
+  row.className='row';n.type='number';n.step=.1;n.style.width='90px';n.value=times[i]?.toFixed(2)??'';
+  n.setAttribute('aria-label','Start time of '+text);
+  n.onchange=()=>{if(n.value!=='')times[i]=+n.value};
+  b.textContent='Play';b.onclick=()=>{audio.currentTime=Math.max(0,(times[i]??0)+(+$('shift').value||0)-1);audio.play()};
+  row.append(n,b,text);return row}))}
+document.querySelector('details').ontoggle=editor;
+
+function loadLrc(src){
+  const rows=[],sec=m=>m[1]*60+ +m[2].replace(':','.');
+  const tag=/[\[<](\d+):(\d+(?:[.:]\d+)?)[\]>]/g;
+  for(const l of src.split(/\r?\n/)){
+    const all=[...l.matchAll(tag)];if(!all.length)continue;
+    const text=l.replace(tag,' ').replace(/\[(bg:)?|\]/g,' ').replace(/^\s*v\d+:/i,'').replace(/\s+/g,' ').trim()||'-';
+    const starts=all.filter(m=>m[0][0]==='['&&l.slice(0,m.index).replace(tag,'').trim()==='');
+    for(const m of starts.length?starts:[all[0]])rows.push([sec(m),text])}
+  if(!rows.length){$('autoMsg').textContent='That file has no timed lines.';return}
+  rows.sort((a,b)=>a[0]-b[0]);
+  $('lyrics').value=rows.map(r=>r[1]).join('\n');readLines();times=firsts.map(i=>rows[i][0]);
+  timing=false;$('tap').disabled=true;editor();$('autoMsg').textContent='Loaded '+rows.length+' timed lines.'}
+$('lrc').onchange=async e=>{const f=e.target.files[0];if(f)loadLrc(await f.text());e.target.value=''};
+$('lyrics').addEventListener('change',()=>{if(/[\[<]\d+:\d+/.test($('lyrics').value))loadLrc($('lyrics').value)});
+
+const sig=()=>JSON.stringify([...['title','lyrics','color','per','shift','font'].map(i=>$(i).value),times,
+  ...['audioFile','bgFile'].map(i=>{const f=$(i).files[0];return f?[f.name,f.size]:0})]);
+let made='';
+const note=t=>$('renderMsg').textContent=t;
+async function pick(Enc,options){for(const o of options)if((await Enc.isConfigSupported(o.config)).supported)return o;
+  throw Error('this browser cannot encode video. Use an up-to-date Chrome or Edge')}
+const seek=(v,t)=>new Promise(ok=>{if(Math.abs(v.currentTime-t)<.001)return ok();v.onseeked=()=>{v.onseeked=null;ok()};v.currentTime=t});
+async function make(){
+  readLines();
+  const song=$('audioFile').files[0];
+  if(!song||!lines.length||lines.some((_,i)=>times[i]==null))throw Error('add a song and lyrics, and time every line first');
+  const key=sig();if(blob&&made===key)return;
+  if(!window.VideoEncoder||!window.AudioEncoder||!window.Mp4Muxer)throw Error('direct export needs Chrome or Edge and an internet connection');
+  busy=true;audio.pause();const video=bg&&bg.play?bg:null;video?.pause();
+  try{
+    const buf=await new OfflineAudioContext(2,1,48000).decodeAudioData(await song.arrayBuffer());
+    const fps=30,total=Math.ceil(buf.duration*fps);
+    const v=await pick(VideoEncoder,[['avc','avc1.4d001f'],['vp9','vp09.00.31.08']].map(([mux,codec])=>({mux,config:{codec,width:1280,height:720,bitrate:5e6,framerate:fps}})));
+    const a=await pick(AudioEncoder,[['aac','mp4a.40.2'],['opus','opus']].map(([mux,codec])=>({mux,config:{codec,sampleRate:48000,numberOfChannels:2,bitrate:192000}})));
+    const target=new Mp4Muxer.ArrayBufferTarget();
+    const mux=new Mp4Muxer.Muxer({target,fastStart:'in-memory',firstTimestampBehavior:'offset',
+      video:{codec:v.mux,width:1280,height:720},audio:{codec:a.mux,sampleRate:48000,numberOfChannels:2}});
+    let fail;
+    const ve=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:e=>fail=e});ve.configure(v.config);
+    const ae=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:e=>fail=e});ae.configure(a.config);
+    const L=buf.getChannelData(0),R=buf.getChannelData(Math.min(1,buf.numberOfChannels-1));
+    for(let i=0;i<L.length;i+=4800){const n=Math.min(4800,L.length-i),d=new Float32Array(n*2);
+      d.set(L.subarray(i,i+n));d.set(R.subarray(i,i+n),n);
+      const ad=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(i/48000*1e6),data:d});
+      ae.encode(ad);ad.close()}
+    await document.fonts.load(`38px '${font}'`);
+    for(let i=0;i<total;i++){
+      if(fail)throw fail;
+      if(video)await seek(video,(i/fps)%video.duration);
+      paint(i/fps);
+      const frame=new VideoFrame(cv,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
+      ve.encode(frame,{keyFrame:i%60===0});frame.close();
+      while(ve.encodeQueueSize>8&&!fail)await new Promise(ok=>ve.addEventListener('dequeue',ok,{once:true}));
+      if(i%30===0){note(`Building your video: ${Math.round(i/total*100)}%`);await new Promise(ok=>{const c=new MessageChannel();c.port1.onmessage=ok;c.port2.postMessage(0)})}}
+    await ve.flush();await ae.flush();if(fail)throw fail;mux.finalize();
+    const name=($('title').value||'lyrics')+'.mp4';
+    showVideo({blob:new Blob([target.buffer],{type:'video/mp4'}),name});made=key;put('video',{blob,name,key});note('Video ready.');
+  }finally{busy=false;video?.play()}}
+async function withButtons(job){$('rec').disabled=$('up').disabled=true;
+  try{await job()}catch(e){note('Could not finish: '+e.message+'.')}
+  $('rec').disabled=$('up').disabled=false}
+$('rec').onclick=()=>withButtons(async()=>{await make();$('dl').click()});
+
+$('up').onclick=()=>{
+  const id=$('cid').value.trim();
+  if(!id||!window.google){say('Enter your client ID, and open this page from your hosted web address.');return}
+  try{localStorage.setItem('cid',id)}catch(e){}
+  google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/youtube.upload',
+    callback:r=>r.access_token?withButtons(async()=>{await make();await upload(r.access_token)}):say('Sign-in was not completed.')
+  }).requestAccessToken({prompt:'select_account'})};
+
+async function upload(token){
+  try{say('Uploading…');
+    const start=await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Upload-Content-Type':blob.type},
+      body:JSON.stringify({snippet:{title:($('title').value||'Lyric video').slice(0,100),categoryId:'10'},
+        status:{privacyStatus:$('privacy').value,selfDeclaredMadeForKids:false}})});
+    if(!start.ok)throw Error((await start.json()).error.message);
+    const done=await fetch(start.headers.get('Location'),{method:'PUT',body:blob});
+    const data=await done.json();
+    if(!done.ok)throw Error(data.error.message);
+    say('Uploaded: https://youtu.be/'+data.id);
+  }catch(e){say('Upload failed: '+e.message)}
+}
+
+// LRC maker
+const mp=$('mPlay');let mt=[],mg=[],mTiming=false,mFile;
+const mLines=()=>$('mLyrics').value.split('\n').map(x=>x.trim()).filter(Boolean);
+const mMsg=t=>$('mMsg').textContent=t;
+const stamp=t=>{const c=Math.round(t*100);return `[${String(c/6000|0).padStart(2,'0')}:${(c%6000/100).toFixed(2).padStart(5,'0')}]`};
+function mList(){$('mList').replaceChildren(...mLines().map((text,i)=>{
+  const row=document.createElement('div');row.className='row';
+  const time=document.createElement('code');time.textContent=mt[i]!=null?stamp(mt[i]):'[--:--]';
+  const btn=(label,fn)=>{const x=document.createElement('button');x.textContent=label;x.onclick=fn;return x};
+  row.append(time,btn('Play',()=>{mp.currentTime=Math.max(0,(mt[i]??0)-1);mp.play()}),
+    btn('Set here',()=>{mt[i]=mp.currentTime;mg[i]=false;mList();save()}),text+(mg[i]?' (guessed, check this)':''));
+  return row}))}
+$('mAudio').onchange=e=>{mFile=e.target.files[0];if(!mFile)return;mp.src=URL.createObjectURL(mFile);mt=[];mg=[];mList()};
+$('mLyrics').oninput=()=>{if(mLines().length!==mt.length){mt=[];mg=[];mTiming=false;$('mTap').disabled=true}mList()};
+$('mAuto').onclick=async()=>{const l=mLines();
+  if(!mFile||!l.length){mMsg('Add a song and its lyrics first.');return}
+  $('mAuto').disabled=true;
+  try{const r=align(await listen(mFile,mMsg),l,mp.duration);mt=r.times;mg=r.guess;mList();save();
+    mMsg(`Draft ready. ${Math.round(r.hit*100)}% of words matched. Check every line below.`)}
+  catch(e){mMsg('Draft failed: '+e.message+'. Use tapping instead.')}
+  $('mAuto').disabled=false};
+$('mStart').onclick=()=>{if(!mFile||!mLines().length){mMsg('Add a song and its lyrics first.');return}
+  mt=[];mg=[];mTiming=true;mp.currentTime=0;mp.play();$('mTap').disabled=false;$('mStart').blur();mList();mMsg('Tap as each line begins.')};
+function mTapNow(){if(!mTiming)return;mt.push(mp.currentTime);mList();save();
+  if(mt.length===mLines().length){mTiming=false;$('mTap').disabled=true;mMsg('All lines timed.')}}
+$('mTap').onclick=mTapNow;
+document.addEventListener('keydown',e=>{if(mTiming&&!$('maker').hidden&&e.target.tagName!=='TEXTAREA'&&e.code==='Space'){e.preventDefault();if(!e.repeat)mTapNow()}});
+function lrcText(){const l=mLines();
+  if(!l.length||l.some((_,i)=>mt[i]==null)){mMsg('Time every line first.');return}
+  return l.map((x,i)=>stamp(mt[i])+(x==='-'?'':x)).join('\n')}
+$('mSave').onclick=()=>{const t=lrcText();if(!t)return;const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));a.download=(mFile?.name.replace(/\.[^.]+$/,'')||'lyrics')+'.lrc';a.click()};
+function tab(l){$('maker').hidden=!l;document.querySelector('main').hidden=l;(l?audio:mp).pause();
+  $('tabL').className=l?'main':'';$('tabV').className=l?'':'main';tabNow=l}
+let tabNow=false;
+$('tabV').onclick=()=>tab(false);$('tabL').onclick=()=>tab(true);
+$('mUse').onclick=()=>{const t=lrcText();if(!t)return;
+  if(mFile)give('audioFile',mFile);tab(false);loadLrc(t);save()};
+
+// autosave
+const FIELDS=['title','lyrics','color','per','shift','font','privacy','mLyrics'],FILES=['audioFile','bgFile','siteImg','mAudio'];
+let db,ready=false,timer;
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=m=>db.transaction('k',m).objectStore('k');
+const put=(k,v)=>ready&&req(store('readwrite').put(v,k)).catch(()=>$('saved').textContent='Could not save. Storage may be full.');
+function save(){if(!ready)return;clearTimeout(timer);timer=setTimeout(async()=>{
+  await put('state',{v:Object.fromEntries(FIELDS.map(i=>[i,$(i).value])),times,mt,mg,tab:tabNow});
+  $('saved').textContent='Saved'},300)}
+function give(id,file){const d=new DataTransfer();d.items.add(file);$(id).files=d.files;$(id).dispatchEvent(new Event('change',{bubbles:true}))}
+for(const ev of ['input','change','click'])document.addEventListener(ev,e=>{
+  if(!ready||e.target.id==='clear')return;
+  if(ev==='change'&&FILES.includes(e.target.id)&&e.target.files[0])put(e.target.id,e.target.files[0]);
+  save()});
+$('siteReset').addEventListener('click',()=>ready&&store('readwrite').delete('siteImg'));
+addEventListener('pagehide',()=>{clearTimeout(timer);put('state',{v:Object.fromEntries(FIELDS.map(i=>[i,$(i).value])),times,mt,mg,tab:tabNow})});
+function showVideo(v){blob=v.blob;made=v.key;const a=$('dl');a.href=URL.createObjectURL(blob);a.download=v.name;a.hidden=false}
+(async()=>{try{
+  const o=indexedDB.open('lyricmaker',1);o.onupgradeneeded=()=>o.result.createObjectStore('k');db=await req(o);
+  const get=k=>req(store('readonly').get(k));
+  const st=await get('state');
+  for(const id of FILES){const f=await get(id);if(f)give(id,f)}
+  if(st){for(const i of FIELDS)$(i).value=st.v[i];readLines();times=st.times;mt=st.mt;mg=st.mg;loadFont();mList();tab(st.tab)}
+  const v=await get('video');if(v)showVideo(v);
+  ready=true;if(st)$('saved').textContent='Your work was restored';
+}catch(e){console.error(e);$('saved').textContent='Saving is not available in this browser.'}})();
+$('clear').onclick=()=>{if($('clear').textContent!=='Press again to erase'){$('clear').textContent='Press again to erase';return}
+  ready=false;clearTimeout(timer);const t=db.transaction('k','readwrite');t.objectStore('k').clear();t.oncomplete=()=>location.reload()};
+</script>
+</body>
+</html>
